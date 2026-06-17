@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>股票概念热度看板</title>
+  <link rel="stylesheet" href="styles.css" />
+  <!-- ECharts: 图表 -->
+  <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+  <!-- SheetJS: 解析 Excel/CSV -->
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">📈</span>
+      <span class="brand-title">股票概念热度看板</span>
+    </div>
+    <div class="topbar-actions">
+      <label class="btn primary" for="file-input">
+        上传 Excel / CSV
+        <input id="file-input" type="file" accept=".csv,.xlsx,.xls" hidden />
+      </label>
+      <button id="btn-sample" class="btn ghost" title="加载内置示例数据">加载示例</button>
+      <button id="btn-export" class="btn ghost" title="导出当前清洗后的长表 CSV">导出长表</button>
+      <span id="data-meta" class="data-meta">未加载数据</span>
+    </div>
+  </header>
+
+  <main class="layout">
+    <!-- 左侧控制面板 -->
+    <aside class="sidebar">
+      <section class="panel">
+        <h3>1. 模式</h3>
+        <div class="seg">
+          <button class="seg-btn active" data-mode="range">区间分析</button>
+          <button class="seg-btn" data-mode="single">单日分析</button>
+        </div>
+      </section>
+
+      <section class="panel" id="panel-range">
+        <h3>2. 日期范围</h3>
+        <div class="row">
+          <label>开始</label>
+          <input id="date-start" type="date" />
+        </div>
+        <div class="row">
+          <label>结束</label>
+          <input id="date-end" type="date" />
+        </div>
+        <div class="quick-range">
+          <button data-range="7">近 7 个交易日</button>
+          <button data-range="30">近 30 个交易日</button>
+          <button data-range="90">近 90 个交易日</button>
+          <button data-range="all">全部</button>
+        </div>
+      </section>
+
+      <section class="panel" id="panel-single" hidden>
+        <h3>2. 选择日期</h3>
+        <select id="date-pick" size="10"></select>
+      </section>
+
+      <section class="panel">
+        <h3>3. 显示选项</h3>
+        <div class="row tight">
+          <label>TOP&nbsp;</label>
+          <input id="topn" type="number" value="15" min="3" max="100" />
+        </div>
+        <div class="row tight">
+          <label><input type="checkbox" id="exclude-noise" checked /> 排除"公告/其他"</label>
+        </div>
+        <div class="row tight">
+          <label><input type="checkbox" id="trend-show-all" /> 趋势图显示全部概念（忽略 TOP）</label>
+        </div>
+      </section>
+    </aside>
+
+    <!-- 右侧主区 -->
+    <section class="content">
+      <!-- 摘要卡片 -->
+      <div class="cards" id="cards"></div>
+
+      <!-- 区间分析图表 -->
+      <div id="range-views">
+        <div class="chart-card">
+          <div class="chart-header">
+            <h3>概念热度趋势（多线对比）</h3>
+            <div class="hint">默认展示区间内 TOP 概念；鼠标悬停高亮该线</div>
+          </div>
+          <div id="chart-trend" class="chart tall"></div>
+        </div>
+
+        <div class="grid-2">
+          <div class="chart-card">
+            <div class="chart-header">
+              <h3>TOP 概念累计热度</h3>
+              <div class="hint">区间内累计热度排名</div>
+            </div>
+            <div id="chart-rank" class="chart"></div>
+          </div>
+          <div class="chart-card">
+            <div class="chart-header">
+              <h3>区间总热度词云</h3>
+              <div class="hint">字号 = 累计热度</div>
+            </div>
+            <div id="chart-wordcloud" class="chart"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 单日分析图表 -->
+      <div id="single-views" hidden>
+        <div class="grid-2">
+          <div class="chart-card">
+            <div class="chart-header">
+              <h3 id="single-date-title">单日概念热度（柱状）</h3>
+              <div class="hint">按热度从高到低</div>
+            </div>
+            <div id="chart-single-bar" class="chart tall"></div>
+          </div>
+          <div class="chart-card">
+            <div class="chart-header">
+              <h3>单日热度占比（环形）</h3>
+              <div class="hint">看主线集中度</div>
+            </div>
+            <div id="chart-single-pie" class="chart tall"></div>
+          </div>
+        </div>
+
+        <div class="chart-card">
+          <div class="chart-header">
+            <h3>与前一交易日对比</h3>
+            <div class="hint">新晋 / 升温 / 降温 / 退出 一目了然</div>
+          </div>
+          <div id="chart-diff" class="chart"></div>
+        </div>
+      </div>
+
+      <!-- 数据表 -->
+      <div class="chart-card">
+        <div class="chart-header">
+          <h3>明细数据</h3>
+          <div class="hint">当前筛选下的长表</div>
+        </div>
+        <div class="table-wrap">
+          <table id="data-table">
+            <thead><tr><th>日期</th><th>概念</th><th>热度</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 拖拽提示 -->
+  <div id="drop-overlay" class="drop-overlay" hidden>
+    <div class="drop-box">松开以上传文件（支持 .csv / .xlsx / .xls）</div>
+  </div>
+
+  <!-- Toast 容器 -->
+  <div id="toast-stack" class="toast-stack"></div>
+
+  <!-- Sheet 选择弹窗 -->
+  <div id="sheet-modal" class="modal" hidden>
+    <div class="modal-mask"></div>
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>选择工作表</h3>
+        <button class="modal-close" id="sheet-cancel" title="关闭">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="modal-hint" id="sheet-file-name"></div>
+        <ul class="sheet-list" id="sheet-list"></ul>
+      </div>
+      <div class="modal-footer">
+        <button class="btn ghost" id="sheet-cancel-2">取消</button>
+        <button class="btn primary" id="sheet-confirm">确认</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 词云依赖（按需加载） -->
+  <script src="https://cdn.jsdelivr.net/npm/echarts-wordcloud@2.1.0/dist/echarts-wordcloud.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
